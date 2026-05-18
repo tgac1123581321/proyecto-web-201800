@@ -2,6 +2,8 @@
 
 // ── Imports ───────────────────────────────────────────────────────────────────
 import { useEffect, useState } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import { useRouter } from 'next/navigation';
 // addDoc agrega un nuevo documento a una colección en Firestore.
 // serverTimestamp() genera la marca de tiempo del servidor (más confiable que Date.now()).
@@ -39,6 +41,8 @@ export default function PublicarPage() {
   const [tags, setTags] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [previewMode, setPreviewMode] = useState(false);
+  const [customTagInput, setCustomTagInput] = useState('');
 
   // ── Auth guard ────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -56,9 +60,19 @@ export default function PublicarPage() {
   // Agrega o quita una etiqueta del array según si ya estaba seleccionada.
   const toggleTag = (name: string) => {
     setTags((prev) =>
-      // Si el tag ya está en el array, lo filtra (quita); si no, lo agrega con spread (...).
       prev.includes(name) ? prev.filter((t) => t !== name) : [...prev, name]
     );
+  };
+
+  const addCustomTag = () => {
+    const trimmed = customTagInput.trim();
+    if (!trimmed || tags.includes(trimmed)) return;
+    setTags((prev) => [...prev, trimmed]);
+    setCustomTagInput('');
+  };
+
+  const removeCustomTag = (name: string) => {
+    setTags((prev) => prev.filter((t) => t !== name));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -130,19 +144,54 @@ export default function PublicarPage() {
           </div>
 
           <div className="flex flex-col gap-2">
-            <label className="text-sm font-semibold text-[var(--foreground)]">Cuerpo</label>
-            {/* textarea permite texto multilínea; resize-y permite al usuario ajustar la altura */}
-            <textarea
-              value={body}
-              onChange={(e) => setBody(e.target.value)}
-              placeholder="Escribe tu historia aquí..."
-              rows={10}
-              className="w-full px-4 py-3 rounded-xl border border-[var(--border)] bg-[var(--muted)] text-sm resize-y focus:outline-none focus:ring-2 focus:ring-[var(--primary)]"
-              required
-            />
+            <div className="flex items-center justify-between">
+              <label className="text-sm font-semibold text-[var(--foreground)]">Cuerpo</label>
+              <div className="flex rounded-lg border border-[var(--border)] overflow-hidden text-xs font-medium">
+                <button
+                  type="button"
+                  onClick={() => setPreviewMode(false)}
+                  className={`px-3 py-1.5 transition-colors ${
+                    !previewMode
+                      ? 'bg-[var(--primary)] text-white'
+                      : 'bg-[var(--muted)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
+                  }`}
+                >
+                  Escribir
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewMode(true)}
+                  className={`px-3 py-1.5 transition-colors ${
+                    previewMode
+                      ? 'bg-[var(--primary)] text-white'
+                      : 'bg-[var(--muted)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
+                  }`}
+                >
+                  Vista previa
+                </button>
+              </div>
+            </div>
+            {!previewMode ? (
+              <textarea
+                value={body}
+                onChange={(e) => setBody(e.target.value)}
+                placeholder="Escribe tu historia aquí... (Markdown soportado: **negrita**, *itálica*, ## títulos, - listas)"
+                rows={12}
+                className="w-full px-4 py-3 rounded-xl border border-[var(--border)] bg-[var(--muted)] text-sm resize-y focus:outline-none focus:ring-2 focus:ring-[var(--primary)] font-mono"
+                required
+              />
+            ) : (
+              <div className="w-full min-h-[12rem] px-4 py-3 rounded-xl border border-[var(--border)] bg-white prose-blog overflow-auto">
+                {body.trim() ? (
+                  <ReactMarkdown remarkPlugins={[remarkGfm]}>{body}</ReactMarkdown>
+                ) : (
+                  <p className="text-[var(--muted-foreground)] text-sm italic">Nada que previsualizar todavía.</p>
+                )}
+              </div>
+            )}
           </div>
 
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-3">
             <label className="text-sm font-semibold text-[var(--foreground)]">
               Etiquetas
               <span className="ml-2 font-normal text-[var(--muted-foreground)]">
@@ -150,16 +199,13 @@ export default function PublicarPage() {
               </span>
             </label>
             <div className="flex flex-wrap gap-2">
-              {/* .map() renderiza un botón por cada etiqueta disponible */}
               {PREDEFINED_TAGS.map(({ name, icon: Icon, color, activeColor }) => {
                 const selected = tags.includes(name);
                 return (
-                  // type="button" evita que estos botones activen el submit del formulario
                   <button
                     key={name}
                     type="button"
                     onClick={() => toggleTag(name)}
-                    // Cambia las clases de color según si la etiqueta está seleccionada o no
                     className={`inline-flex items-center gap-2 px-4 py-2 rounded-full border text-sm font-medium transition-all ${
                       selected ? activeColor : color
                     }`}
@@ -170,6 +216,47 @@ export default function PublicarPage() {
                 );
               })}
             </div>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={customTagInput}
+                onChange={(e) => setCustomTagInput(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addCustomTag(); } }}
+                placeholder="Añadir etiqueta personalizada..."
+                maxLength={30}
+                className="flex-1 px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--muted)] text-sm focus:outline-none focus:ring-2 focus:ring-[var(--primary)]"
+              />
+              <button
+                type="button"
+                onClick={addCustomTag}
+                disabled={!customTagInput.trim()}
+                className="px-4 py-2 rounded-xl border border-[var(--border)] bg-[var(--muted)] text-sm font-medium text-[var(--foreground)] hover:bg-[var(--primary)] hover:text-white hover:border-[var(--primary)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                Añadir
+              </button>
+            </div>
+            {tags.filter((t) => !PREDEFINED_TAGS.some((p) => p.name === t)).length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {tags
+                  .filter((t) => !PREDEFINED_TAGS.some((p) => p.name === t))
+                  .map((tag) => (
+                    <span
+                      key={tag}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-gray-200 bg-gray-100 text-gray-600 text-sm font-medium"
+                    >
+                      {tag}
+                      <button
+                        type="button"
+                        onClick={() => removeCustomTag(tag)}
+                        className="hover:text-gray-900 transition-colors leading-none"
+                        aria-label={`Quitar etiqueta ${tag}`}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+              </div>
+            )}
           </div>
 
           {/* El mensaje de error solo se muestra cuando la variable 'error' no está vacía */}

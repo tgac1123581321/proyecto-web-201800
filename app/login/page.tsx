@@ -27,7 +27,7 @@ export default function LoginPage() {
       const { signInWithEmailAndPassword } = await import('firebase/auth');
       const result = await signInWithEmailAndPassword(auth, formData.email, formData.password);
       if (result.user) {
-        router.push('/');
+        router.push('/mis-blogs');
       }
     } catch (err: unknown) {
       const errorMessage = err instanceof Error ? err.message : 'Error al iniciar sesión';
@@ -43,7 +43,7 @@ export default function LoginPage() {
     
     const result = await signInWithGoogle();
     if (result.success) {
-      router.push('/');
+      router.push('/mis-blogs');
     } else {
       setError('Error al iniciar sesión con Google');
     }

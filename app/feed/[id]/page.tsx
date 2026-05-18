@@ -15,6 +15,8 @@ import { onAuthStateChanged, User } from 'firebase/auth';
 import { auth, db } from '../../../lib/firebase';
 import { tagColor } from '../../../lib/tags';
 import ConfirmModal from '../../../components/ConfirmModal';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import {
   ArrowLeft, Clock, MessageCircle, Send,
   Trash2, EyeOff, Eye, ThumbsUp, ThumbsDown, Heart,
@@ -392,9 +394,8 @@ export default function BlogDetailPage({ params }: { params: Promise<{ id: strin
             )}
           </div>
 
-          {/* whitespace-pre-wrap respeta los saltos de línea del texto guardado en Firestore */}
-          <div className="prose prose-slate max-w-none text-[var(--foreground)] leading-relaxed whitespace-pre-wrap">
-            {post!.body}
+          <div className="prose-blog">
+            <ReactMarkdown remarkPlugins={[remarkGfm]}>{post!.body}</ReactMarkdown>
           </div>
         </article>
 

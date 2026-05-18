@@ -64,7 +64,7 @@ export default function SignupPage() {
 
     const result = await signInWithGoogle();
     if (result.success) {
-      router.push('/');
+      router.push('/mis-blogs');
     } else {
       setError('Error al registrarte con Google');
     }
@@ -93,7 +93,7 @@ export default function SignupPage() {
       const { createUserWithEmailAndPassword, updateProfile } = await import('firebase/auth');
       const result = await createUserWithEmailAndPassword(auth, formData.email, formData.password);
       await updateProfile(result.user, { displayName: formData.name });
-      router.push('/');
+      router.push('/mis-blogs');
     } catch (err: unknown) {
       const code = (err as { code?: string }).code;
       const messages: Record<string, string> = {
