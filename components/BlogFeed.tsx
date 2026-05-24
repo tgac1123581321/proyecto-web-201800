@@ -2,18 +2,15 @@
 
 // ── Imports ───────────────────────────────────────────────────────────────────
 import { useEffect, useState } from 'react';
-// Link hace navegación sin recargar la página; href puede incluir variables.
 import Link from 'next/link';
 import { motion } from 'framer-motion';
-import { Heart, Clock } from 'lucide-react';
-// collection y getDocs son funciones de Firestore para traer datos de la base de datos.
+import { Heart } from 'lucide-react';
 import { collection, getDocs } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import Card from './Card';
 import { tagColor } from '../lib/tags';
 
 // ── Tipos ─────────────────────────────────────────────────────────────────────
-// TypeScript: definimos la forma de un objeto BlogPost para evitar errores de tipo.
 interface BlogPost {
   id: string;
   title: string;
@@ -22,10 +19,11 @@ interface BlogPost {
   authorName: string;
   favoriteCount: number;
   createdAt: { seconds: number } | null;
+  // imageUrl es opcional: si existe se muestra la imagen, si no se usa el gradiente
+  imageUrl?: string | null;
 }
 
 // ── Gradientes por etiqueta ────────────────────────────────────────────────────
-// Cada etiqueta tiene un gradiente único para la imagen de portada de la card.
 const TAG_GRADIENTS: Record<string, string> = {
   'Tecnología': 'linear-gradient(135deg, #4facfe 0%, #00f2fe 100%)',
   'Estilo de Vida': 'linear-gradient(135deg, #f093fb 0%, #f5576c 100%)',
@@ -37,23 +35,16 @@ const TAG_GRADIENTS: Record<string, string> = {
   'Videojuegos': 'linear-gradient(135deg, #eb3349 0%, #f45c43 100%)',
 };
 
-// ?? ("nullish coalescing") retorna el valor de la derecha si el de la izquierda es undefined.
 const getGradient = (tags: string[]) =>
   TAG_GRADIENTS[tags[0]] ?? 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)';
 
 export default function BlogFeed() {
-  // ── Estado ────────────────────────────────────────────────────────────────
-  // posts guarda los blogs obtenidos de Firestore.
   const [posts, setPosts] = useState<BlogPost[]>([]);
-  // loading controla si mostrar el spinner mientras se cargan los datos.
   const [loading, setLoading] = useState(true);
 
-  // ── Fetch de datos ────────────────────────────────────────────────────────
   useEffect(() => {
-    // getDocs trae todos los documentos de la colección 'blogs' en Firestore.
     getDocs(collection(db, 'blogs'))
       .then((snap) => {
-        // snap.docs es un array de documentos; .map() convierte cada uno en un objeto BlogPost.
         const all = snap.docs.map((d) => {
           const data = d.data();
           return {
@@ -64,21 +55,20 @@ export default function BlogFeed() {
             authorName: data.authorName ?? '',
             favoriteCount: data.favoriteCount ?? 0,
             createdAt: data.createdAt ?? null,
+            // imageUrl puede no existir en posts antiguos, por eso usamos ?? null
+            imageUrl: data.imageUrl ?? null,
           } as BlogPost;
         });
-        // Ordenar de mayor a menor número de favoritos para mostrar los más populares primero.
         all.sort((a, b) => b.favoriteCount - a.favoriteCount);
-        // .slice(0, 6) toma solo los primeros 6 blogs para la sección de destacados.
         setPosts(all.slice(0, 6));
       })
       .catch(console.error)
-      .finally(() => setLoading(false)); // finally siempre corre, con éxito o error
-  }, []); // [] = solo ejecutar este efecto una vez cuando el componente se monta
+      .finally(() => setLoading(false));
+  }, []);
 
   return (
     <section className="py-16 sm:py-24 bg-white">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* whileInView anima el elemento cuando entra al área visible de la pantalla */}
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           whileInView={{ opacity: 1, y: 0 }}
@@ -93,14 +83,12 @@ export default function BlogFeed() {
           </p>
         </motion.div>
 
-        {/* Spinner de carga: se muestra mientras loading sea true */}
         {loading && (
           <div className="flex justify-center py-16">
             <div className="w-8 h-8 border-4 border-[var(--primary)] border-t-transparent rounded-full animate-spin" />
           </div>
         )}
 
-        {/* Estado vacío: se muestra si no hay blogs publicados */}
         {!loading && posts.length === 0 && (
           <p className="text-center text-[var(--muted-foreground)] py-16">
             Aún no hay historias publicadas.{' '}
@@ -108,10 +96,8 @@ export default function BlogFeed() {
           </p>
         )}
 
-        {/* Grid de cards: 1 columna en móvil, 2 en tablet, 3 en desktop */}
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
           {posts.map((post, index) => (
-            // delay escalonado: cada card aparece un poco después de la anterior (efecto stagger)
             <motion.div
               key={post.id}
               initial={{ opacity: 0, y: 20 }}
@@ -119,21 +105,34 @@ export default function BlogFeed() {
               viewport={{ once: true }}
               transition={{ duration: 0.5, delay: index * 0.1 }}
             >
-              {/* template literal (`/feed/${post.id}`) inserta el id del blog en la URL */}
               <Link href={`/feed/${post.id}`} className="block h-full">
                 <Card hover className="overflow-hidden h-full flex flex-col">
-                  {/* Imagen de portada generada con un gradiente CSS según la etiqueta */}
-                  <div
-                    className="h-40 w-full"
-                    style={{ background: getGradient(post.tags) }}
-                  />
+
+                  {/* ── Portada: imagen de Cloudinary o gradiente de fallback ── */}
+                  <div className="h-40 w-full relative overflow-hidden">
+                    {post.imageUrl ? (
+                      // Si el blog tiene imagen subida a Cloudinary, se muestra aquí
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={post.imageUrl}
+                        alt={post.title}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      // Si no tiene imagen, se muestra el gradiente según la etiqueta
+                      <div
+                        className="w-full h-full"
+                        style={{ background: getGradient(post.tags) }}
+                      />
+                    )}
+                  </div>
+
                   <div className="p-5 flex-1 flex flex-col">
                     {post.tags.length > 0 && (
                       <span className={`inline-flex items-center text-xs px-3 py-1 rounded-full font-medium mb-3 self-start ${tagColor(post.tags[0])}`}>
                         {post.tags[0]}
                       </span>
                     )}
-                    {/* line-clamp-2 corta el texto a 2 líneas con "..." si es muy largo */}
                     <h3 className="text-lg font-semibold mb-2 line-clamp-2">
                       {post.title}
                     </h3>
@@ -142,7 +141,6 @@ export default function BlogFeed() {
                     </p>
                     <div className="flex items-center justify-between pt-4 border-t border-[var(--border)]">
                       <div className="flex items-center gap-2">
-                        {/* Avatar generado con las 2 primeras letras del nombre del autor */}
                         <div className="w-8 h-8 rounded-full bg-gradient-to-br from-[var(--primary)] to-[var(--secondary)] flex items-center justify-center">
                           <span className="text-white text-xs font-medium">
                             {post.authorName.slice(0, 2).toUpperCase()}
@@ -150,7 +148,6 @@ export default function BlogFeed() {
                         </div>
                         <p className="text-sm font-medium">{post.authorName}</p>
                       </div>
-                      {/* Contador de favoritos del blog */}
                       <div className="flex items-center gap-1 text-[var(--muted-foreground)]">
                         <Heart size={14} />
                         <span className="text-xs">{post.favoriteCount}</span>

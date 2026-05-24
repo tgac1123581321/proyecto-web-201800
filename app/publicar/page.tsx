@@ -1,20 +1,20 @@
 'use client';
 
 // ── Imports ───────────────────────────────────────────────────────────────────
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useRouter } from 'next/navigation';
-// addDoc agrega un nuevo documento a una colección en Firestore.
-// serverTimestamp() genera la marca de tiempo del servidor (más confiable que Date.now()).
 import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
-// User es el tipo de TypeScript que representa a un usuario de Firebase Auth.
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { auth, db } from '../../lib/firebase';
-import { PenLine, Code, Heart, Music, Camera, Plane, Utensils, Book, Gamepad2 } from 'lucide-react';
+import { PenLine, Code, Heart, Music, Camera, Plane, Utensils, Book, Gamepad2, ImagePlus, X } from 'lucide-react';
+
+// ── Cloudinary config ─────────────────────────────────────────────────────────
+const CLOUDINARY_CLOUD_NAME = 'dxexv31gd';
+const CLOUDINARY_UPLOAD_PRESET = 'FOTOS-BLOG';
 
 // ── Etiquetas disponibles ─────────────────────────────────────────────────────
-// Cada etiqueta tiene nombre, ícono, colores inactivo y activo (cuando está seleccionada).
 const PREDEFINED_TAGS = [
   { name: 'Tecnología', icon: Code, color: 'bg-blue-100 text-blue-600 border-blue-200', activeColor: 'bg-blue-500 text-white border-blue-500' },
   { name: 'Estilo de Vida', icon: Heart, color: 'bg-pink-100 text-pink-600 border-pink-200', activeColor: 'bg-pink-500 text-white border-pink-500' },
@@ -30,9 +30,7 @@ export default function PublicarPage() {
   const router = useRouter();
 
   // ── Estado de autenticación ───────────────────────────────────────────────
-  // user guarda el objeto del usuario logueado (null si no hay sesión).
   const [user, setUser] = useState<User | null>(null);
-  // authLoading evita renderizar el formulario antes de saber si hay sesión.
   const [authLoading, setAuthLoading] = useState(true);
 
   // ── Estado del formulario ─────────────────────────────────────────────────
@@ -44,20 +42,77 @@ export default function PublicarPage() {
   const [previewMode, setPreviewMode] = useState(false);
   const [customTagInput, setCustomTagInput] = useState('');
 
+  // ── Estado de imagen ──────────────────────────────────────────────────────
+  // imageFile: archivo seleccionado por el usuario antes de subir
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  // imagePreview: URL local para mostrar la vista previa antes de subir
+  const [imagePreview, setImagePreview] = useState<string | null>(null);
+  // imageUrl: URL de Cloudinary después de subir exitosamente
+  const [imageUrl, setImageUrl] = useState<string | null>(null);
+  // imageUploading: controla el spinner mientras se sube la imagen
+  const [imageUploading, setImageUploading] = useState(false);
+  // ref para abrir el input file al hacer click en el botón
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
   // ── Auth guard ────────────────────────────────────────────────────────────
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (u) => {
       setUser(u);
       setAuthLoading(false);
-      // Si no hay usuario autenticado, redirigir al login automáticamente.
-      // router.replace no agrega la página actual al historial, así no puede volver con "atrás".
       if (!u) router.replace('/login');
     });
     return unsubscribe;
   }, [router]);
 
-  // ── Handlers ──────────────────────────────────────────────────────────────
-  // Agrega o quita una etiqueta del array según si ya estaba seleccionada.
+  // ── Handler: selección de imagen ──────────────────────────────────────────
+  const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    // Validar que sea una imagen y no pese más de 5MB
+    if (!file.type.startsWith('image/')) {
+      setError('Por favor selecciona un archivo de imagen válido.');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setError('La imagen no debe pesar más de 5MB.');
+      return;
+    }
+
+    setImageFile(file);
+    setImageUrl(null); // resetear URL anterior si cambia la imagen
+    // createObjectURL genera una URL temporal para mostrar la vista previa localmente
+    setImagePreview(URL.createObjectURL(file));
+    setError('');
+  };
+
+  // ── Handler: subir imagen a Cloudinary ───────────────────────────────────
+  const uploadImageToCloudinary = async (file: File): Promise<string> => {
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('upload_preset', CLOUDINARY_UPLOAD_PRESET);
+
+    const res = await fetch(
+      `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`,
+      { method: 'POST', body: formData }
+    );
+
+    if (!res.ok) throw new Error('Error al subir la imagen a Cloudinary');
+    const data = await res.json();
+    // secure_url es la URL HTTPS de la imagen ya subida en Cloudinary
+    return data.secure_url as string;
+  };
+
+  // ── Handler: quitar imagen seleccionada ──────────────────────────────────
+  const handleRemoveImage = () => {
+    setImageFile(null);
+    setImagePreview(null);
+    setImageUrl(null);
+    // Resetear el input file para que pueda seleccionar el mismo archivo de nuevo
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  // ── Handlers de etiquetas ─────────────────────────────────────────────────
   const toggleTag = (name: string) => {
     setTags((prev) =>
       prev.includes(name) ? prev.filter((t) => t !== name) : [...prev, name]
@@ -75,8 +130,8 @@ export default function PublicarPage() {
     setTags((prev) => prev.filter((t) => t !== name));
   };
 
+  // ── Submit ────────────────────────────────────────────────────────────────
   const handleSubmit = async (e: React.FormEvent) => {
-    // e.preventDefault() evita que el formulario recargue la página al enviarlo.
     e.preventDefault();
     if (!title.trim() || !body.trim()) {
       setError('El título y el cuerpo son obligatorios.');
@@ -84,26 +139,39 @@ export default function PublicarPage() {
     }
     setSubmitting(true);
     setError('');
+
     try {
-      // addDoc crea un nuevo documento en la colección 'blogs' con los datos del formulario.
+      let finalImageUrl: string | null = imageUrl;
+
+      // Si hay una imagen seleccionada pero aún no se subió, subirla ahora
+      if (imageFile && !imageUrl) {
+        setImageUploading(true);
+        finalImageUrl = await uploadImageToCloudinary(imageFile);
+        setImageUrl(finalImageUrl);
+        setImageUploading(false);
+      }
+
       await addDoc(collection(db, 'blogs'), {
         title: title.trim(),
         body: body.trim(),
         tags,
-        authorId: user!.uid,       // uid es el identificador único del usuario en Firebase
+        // imageUrl se guarda como string o null; BlogFeed lo usará para mostrar imagen o gradiente
+        imageUrl: finalImageUrl ?? null,
+        authorId: user!.uid,
         authorName: user!.displayName || user!.email || 'Anónimo',
-        createdAt: serverTimestamp(), // guarda la fecha exacta del servidor, no del cliente
+        createdAt: serverTimestamp(),
       });
-      router.push('/feed'); // Navegar al feed después de publicar exitosamente
+
+      router.push('/feed');
     } catch (err) {
       console.error(err);
       setError('No se pudo publicar el blog. Intenta de nuevo.');
+      setImageUploading(false);
       setSubmitting(false);
     }
   };
 
   // ── Pantallas de carga y guard ────────────────────────────────────────────
-  // Mostrar spinner mientras se verifica la sesión
   if (authLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center">
@@ -112,7 +180,6 @@ export default function PublicarPage() {
     );
   }
 
-  // null en React significa "no renderizar nada"; el useEffect ya redirigió al login
   if (!user) return null;
 
   return (
@@ -128,11 +195,11 @@ export default function PublicarPage() {
           </div>
         </div>
 
-        {/* onSubmit llama a handleSubmit cuando el usuario presiona el botón de envío */}
         <form onSubmit={handleSubmit} className="bg-white rounded-2xl shadow-md border border-[var(--border)] p-8 flex flex-col gap-6">
+
+          {/* ── Título ── */}
           <div className="flex flex-col gap-2">
             <label className="text-sm font-semibold text-[var(--foreground)]">Título</label>
-            {/* onChange actualiza el estado 'title' cada vez que el usuario escribe */}
             <input
               type="text"
               value={title}
@@ -143,6 +210,63 @@ export default function PublicarPage() {
             />
           </div>
 
+          {/* ── Imagen de portada ── */}
+          <div className="flex flex-col gap-2">
+            <label className="text-sm font-semibold text-[var(--foreground)]">
+              Imagen de portada
+              <span className="ml-2 font-normal text-[var(--muted-foreground)]">(opcional)</span>
+            </label>
+
+            {/* Vista previa si hay imagen seleccionada */}
+            {imagePreview ? (
+              <div className="relative w-full h-48 rounded-xl overflow-hidden border border-[var(--border)]">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={imagePreview}
+                  alt="Vista previa"
+                  className="w-full h-full object-cover"
+                />
+                {/* Botón para quitar la imagen */}
+                <button
+                  type="button"
+                  onClick={handleRemoveImage}
+                  className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80 transition-colors"
+                  aria-label="Quitar imagen"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            ) : (
+              /* Zona de clic para seleccionar imagen */
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="w-full h-36 rounded-xl border-2 border-dashed border-[var(--border)] bg-[var(--muted)] flex flex-col items-center justify-center gap-2 text-[var(--muted-foreground)] hover:border-[var(--primary)] hover:text-[var(--primary)] transition-colors"
+              >
+                <ImagePlus size={28} />
+                <span className="text-sm font-medium">Haz click para subir una imagen</span>
+                <span className="text-xs">PNG, JPG, WEBP · Máx 5MB</span>
+              </button>
+            )}
+
+            {/* Input file oculto — se activa con el ref */}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleImageChange}
+              className="hidden"
+            />
+
+            {/* Mensaje informativo si no hay imagen */}
+            {!imagePreview && (
+              <p className="text-xs text-[var(--muted-foreground)]">
+                Si no subes imagen, se mostrará un gradiente según la etiqueta del blog.
+              </p>
+            )}
+          </div>
+
+          {/* ── Cuerpo ── */}
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between">
               <label className="text-sm font-semibold text-[var(--foreground)]">Cuerpo</label>
@@ -191,6 +315,7 @@ export default function PublicarPage() {
             )}
           </div>
 
+          {/* ── Etiquetas ── */}
           <div className="flex flex-col gap-3">
             <label className="text-sm font-semibold text-[var(--foreground)]">
               Etiquetas
@@ -259,16 +384,14 @@ export default function PublicarPage() {
             )}
           </div>
 
-          {/* El mensaje de error solo se muestra cuando la variable 'error' no está vacía */}
           {error && <p className="text-red-500 text-sm">{error}</p>}
 
           <button
             type="submit"
-            // disabled bloquea el botón mientras se está publicando para evitar envíos dobles
-            disabled={submitting}
+            disabled={submitting || imageUploading}
             className="w-full py-3 rounded-xl bg-gradient-to-r from-[var(--primary)] to-[var(--secondary)] text-white font-semibold text-sm hover:opacity-90 transition-opacity disabled:opacity-50"
           >
-            {submitting ? 'Publicando...' : 'Publicar Blog'}
+            {imageUploading ? 'Subiendo imagen...' : submitting ? 'Publicando...' : 'Publicar Blog'}
           </button>
         </form>
       </div>
