@@ -23,7 +23,8 @@ interface BlogPost {
   imageUrl?: string | null;
 }
 
-// ── Gradientes por etiqueta ────────────────────────────────────────────────────
+// ── Gradientes por etiqueta (fallback cuando no hay imagen de portada) ────────
+// Cada etiqueta tiene un gradiente único; se usa cuando imageUrl es null.
 const TAG_GRADIENTS: Record<string, string> = {
   'Tecnología': 'linear-gradient(135deg, #4facfe 0%, #00f2fe 100%)',
   'Estilo de Vida': 'linear-gradient(135deg, #f093fb 0%, #f5576c 100%)',
@@ -35,6 +36,8 @@ const TAG_GRADIENTS: Record<string, string> = {
   'Videojuegos': 'linear-gradient(135deg, #eb3349 0%, #f45c43 100%)',
 };
 
+// Devuelve el gradiente de la primera etiqueta del blog.
+// Si la etiqueta no tiene gradiente definido, usa el morado por defecto.
 const getGradient = (tags: string[]) =>
   TAG_GRADIENTS[tags[0]] ?? 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)';
 
